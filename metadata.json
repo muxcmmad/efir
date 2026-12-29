@@ -1,0 +1,6 @@
+{
+  "name": "EfirWA — WhatsApp jonli efir studiyasi",
+  "description": "Video yuklang va WhatsApp orqali ulashib, boshqalar bilan bir vaqtda jonli efirda tomosha qiling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

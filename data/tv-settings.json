@@ -1,0 +1,14 @@
+{
+  "channelName": "Fikr Daftari TV",
+  "tickerEnabled": false,
+  "tickerText": "",
+  "tickerSpeedSec": 28,
+  "offlineTitle": "Efir vaqtincha to‘xtatilgan",
+  "offlineMessage": "Texnik ishlar olib borilmoqda. Tez orada jonli efir davom etadi.",
+  "offlineImageFilename": null,
+  "broadcastOffline": false,
+  "premiereEnabled": true,
+  "premiereTitle": "Uyda Yolg'iz 1-qism",
+  "premiereStartsAt": 1798556520000,
+  "premiereItemId": "mlCzyXxA"
+}

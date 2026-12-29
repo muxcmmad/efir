@@ -1,0 +1,29 @@
+{
+  "anchorTime": 1798418634321,
+  "items": [
+    {
+      "id": "mlCzyXxA",
+      "title": "Uyda Yolg'iz 1-qism",
+      "description": "",
+      "source": "drive",
+      "videoFilename": null,
+      "driveFileId": "1eDIOQWRlRYduG4jMWR0C8M1I2JZjHO4Y",
+      "driveAccountEmail": "muxcmmad@gmail.com",
+      "driveFolderName": "Efir TV",
+      "driveFileName": "Uyda_Yolg'iz_1990_Remastered_1080p.mkv",
+      "inSchedule": true,
+      "mimeType": "video/matroska",
+      "coverFilename": null,
+      "durationSec": 6174.2,
+      "videoSize": 2959464071,
+      "createdAt": 1798414085587,
+      "needsRemux": true,
+      "videoCodec": "h264",
+      "audioCodec": "aac",
+      "width": 1920,
+      "height": 1036,
+      "containerFormat": "matroska,webm",
+      "ageRating": "12+"
+    }
+  ]
+}
