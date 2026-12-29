@@ -71,6 +71,28 @@ export function formatDurationShort(seconds: number): string {
 }
 
 const REMINDER_EVENT = 'efir:reminder-changed';
+const NOTIFICATION_STATUS_EVENT = 'efir:notification-status';
+
+export type BrowserNotificationState = NotificationPermission | 'unsupported';
+
+export interface ReminderToggleMeta {
+  title?: string;
+  dateLabel?: string;
+  channelName?: string;
+}
+
+export interface ReminderToggleResult {
+  active: boolean;
+  permission: BrowserNotificationState;
+  message: string;
+}
+
+export function getNotificationPermission(): BrowserNotificationState {
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+    return 'unsupported';
+  }
+  return Notification.permission;
+}
 
 export function readReminderActive(premiereStartsAt: number): boolean {
   if (!premiereStartsAt) return false;
@@ -81,15 +103,118 @@ export function readReminderActive(premiereStartsAt: number): boolean {
   }
 }
 
-export async function toggleReminderState(premiereStartsAt: number, currentActive: boolean): Promise<boolean> {
-  const nextState = !currentActive;
-  if (nextState && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-    try {
-      await Notification.requestPermission();
-    } catch {
-      // ignore permission prompt error
-    }
+export function sendBrowserNotification(
+  title: string,
+  body: string,
+  options?: { tag?: string; requireInteraction?: boolean }
+): boolean {
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
+  if (Notification.permission !== 'granted') return false;
+  try {
+    const n = new Notification(title, {
+      body,
+      tag: options?.tag,
+      requireInteraction: options?.requireInteraction ?? false,
+    });
+    n.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // ignore
+      }
+      n.close();
+    };
+    return true;
+  } catch {
+    return false;
   }
+}
+
+export function playPremiereChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + idx * 0.14;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.12, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.6);
+    });
+  } catch {
+    // ignore autoplay audio blocks
+  }
+}
+
+function emitNotificationStatus(message: string, permission: BrowserNotificationState): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent(NOTIFICATION_STATUS_EVENT, { detail: { message, permission } })
+  );
+}
+
+export function subscribeNotificationStatus(
+  onMessage: (payload: { message: string; permission: BrowserNotificationState }) => void
+): () => void {
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<{ message: string; permission: BrowserNotificationState }>;
+    if (custom.detail?.message) onMessage(custom.detail);
+  };
+  window.addEventListener(NOTIFICATION_STATUS_EVENT, handler);
+  return () => window.removeEventListener(NOTIFICATION_STATUS_EVENT, handler);
+}
+
+export async function toggleReminderState(
+  premiereStartsAt: number,
+  currentActive: boolean,
+  meta?: ReminderToggleMeta
+): Promise<ReminderToggleResult> {
+  const nextState = !currentActive;
+  const channel = meta?.channelName?.trim() || 'Efir TV';
+  const title = meta?.title?.trim() || 'Premyera';
+  const dateLabel = meta?.dateLabel?.trim() || '';
+
+  let permission: BrowserNotificationState = getNotificationPermission();
+  let message = '';
+
+  if (nextState) {
+    if (permission === 'default' && typeof Notification !== 'undefined') {
+      try {
+        permission = await Notification.requestPermission();
+      } catch {
+        permission = getNotificationPermission();
+      }
+    }
+
+    if (permission === 'granted') {
+      sendBrowserNotification(
+        `${channel} — Ogohlantirish yoqildi`,
+        dateLabel
+          ? `“${title}” ${dateLabel} da boshlanganda sizga xabar beramiz.`
+          : `“${title}” premyerasi boshlanganda sizga xabar beramiz.`,
+        { tag: `efir-confirm-${premiereStartsAt || 'premiere'}` }
+      );
+      playPremiereChime();
+      message = 'Brauzer bildirishnomasi yoqildi. Premyera boshlanganda xabar olasiz.';
+    } else if (permission === 'denied') {
+      message =
+        'Brauzerda bildirishnoma ruxsati bloklangan. Sahifa sozlamalaridan ruxsat bering (hozircha ilova ichida eslatiladi).';
+    } else {
+      message = 'Bu oynada tizim bildirishnomasi cheklangan — eslatma ilova ichida ishlaydi.';
+    }
+  } else {
+    message = 'Premyera ogohlantirishi o‘chirildi.';
+  }
+
   if (premiereStartsAt) {
     try {
       if (nextState) {
@@ -104,7 +229,9 @@ export async function toggleReminderState(premiereStartsAt: number, currentActiv
       new CustomEvent(REMINDER_EVENT, { detail: { premiereStartsAt, active: nextState } })
     );
   }
-  return nextState;
+
+  emitNotificationStatus(message, permission);
+  return { active: nextState, permission, message };
 }
 
 export function subscribeReminderChanges(

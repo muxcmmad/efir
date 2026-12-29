@@ -649,18 +649,20 @@ function hashPasswordScrypt(password: string, salt: string): Buffer {
 
 function verifyPassword(password: string): boolean {
   if (!password || password.length > 200) return false;
+  const auth = loadAuthData();
+  if (auth) {
+    const actual = hashPasswordScrypt(password, auth.salt);
+    const expected = Buffer.from(auth.hash, 'hex');
+    if (actual.length !== expected.length) return false;
+    return crypto.timingSafeEqual(actual, expected);
+  }
   const envCode = getEnvPasscode();
   if (envCode) {
     const a = crypto.createHash('sha256').update(password).digest();
     const b = crypto.createHash('sha256').update(envCode).digest();
     return crypto.timingSafeEqual(a, b);
   }
-  const auth = loadAuthData();
-  if (!auth) return false;
-  const actual = hashPasswordScrypt(password, auth.salt);
-  const expected = Buffer.from(auth.hash, 'hex');
-  if (actual.length !== expected.length) return false;
-  return crypto.timingSafeEqual(actual, expected);
+  return false;
 }
 
 function hashTokenSha256(token: string): string {

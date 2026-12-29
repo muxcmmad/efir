@@ -139,15 +139,6 @@ export const TvPlayer: React.FC<TvPlayerProps> = ({
         premiereSyncTriggeredRef.current !== premiereStartsAt
       ) {
         premiereSyncTriggeredRef.current = premiereStartsAt;
-        if (reminderActive && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          try {
-            new Notification(channelName || 'Efir TV', {
-              body: `${premiereTitle || premiereItem?.title || 'Premyera'} boshlandi!`,
-            });
-          } catch {
-            // ignore notification errors
-          }
-        }
         onRequestSync();
       }
     }, 1000);
@@ -157,10 +148,6 @@ export const TvPlayer: React.FC<TvPlayerProps> = ({
     premierePreview,
     premiereEnabled,
     premiereStartsAt,
-    premiereTitle,
-    premiereItem?.title,
-    reminderActive,
-    channelName,
     serverOffsetMs,
     onRequestSync,
   ]);
@@ -305,8 +292,12 @@ export const TvPlayer: React.FC<TvPlayerProps> = ({
     };
 
     const handleReminderClick = async () => {
-      const next = await toggleReminderState(premiereStartsAt, reminderActive);
-      setReminderActive(next);
+      const result = await toggleReminderState(premiereStartsAt, reminderActive, {
+        title: rawTitle,
+        dateLabel,
+        channelName: cleanChannelName,
+      });
+      setReminderActive(result.active);
     };
 
     const tiles = [

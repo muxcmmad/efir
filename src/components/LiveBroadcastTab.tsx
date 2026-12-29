@@ -4,6 +4,9 @@ import {
   Check,
   Film,
   ImagePlus,
+  Minus,
+  Pencil,
+  Plus,
   Power,
   Radio,
   Trash2,
@@ -51,10 +54,21 @@ function combineDateTimeParts(dateStr: string, hourStr: string, minStr: string):
   return Number.isFinite(ts) && ts > 0 ? ts : 0;
 }
 
-const HOURS_LIST = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
-const MINUTES_LIST = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+function clampTwoDigit(val: string, max: number): string {
+  const digits = val.replace(/\D/g, '').slice(0, 2);
+  if (!digits) return '';
+  const n = Math.min(max, Number(digits));
+  return String(n);
+}
+
+function stepWrapped(current: string, delta: number, max: number): string {
+  const n = Number(current) || 0;
+  const next = (n + delta + (max + 1)) % (max + 1);
+  return String(next).padStart(2, '0');
+}
 
 type PreviewMode = 'live' | 'premiere' | 'offline';
+type DateChoiceMode = 'today' | 'tomorrow' | 'custom';
 
 interface LiveBroadcastTabProps {
   token: string;
@@ -119,6 +133,20 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
   const [premiereMinutePart, setPremiereMinutePart] = useState<string>(() =>
     toMinutePart(initialPremiereTs)
   );
+  const [showCustomTitle, setShowCustomTitle] = useState(() => {
+    const t = (settings.premiereTitle || '').trim();
+    if (!t) return false;
+    const match = library.find((it) => it.id === settings.premiereItemId);
+    return !match || match.title !== t;
+  });
+  const [dateChoice, setDateChoice] = useState<DateChoiceMode>(() => {
+    const nowStr = toDatePart(Date.now());
+    const tomStr = toDatePart(Date.now() + 86400000);
+    const curStr = toDatePart(initialPremiereTs);
+    if (curStr === nowStr) return 'today';
+    if (curStr === tomStr) return 'tomorrow';
+    return 'custom';
+  });
   const [nowRefMs, setNowRefMs] = useState(() => Date.now() + serverOffsetMs);
 
   const [previewMode, setPreviewMode] = useState<PreviewMode>(
@@ -133,6 +161,7 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
   const [ageBusy, setAgeBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const minuteInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowRefMs(Date.now() + serverOffsetMs), 10000);
@@ -190,16 +219,24 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
   const isPremiereInFuture = draftPremiereTs > nowRefMs;
 
   const applyTimestampPreset = (targetTs: number) => {
-    setPremiereDatePart(toDatePart(targetTs));
+    const nextDate = toDatePart(targetTs);
+    setPremiereDatePart(nextDate);
     setPremiereHourPart(toHourPart(targetTs));
     setPremiereMinutePart(toMinutePart(targetTs));
+    if (nextDate === toDatePart(Date.now())) setDateChoice('today');
+    else if (nextDate === toDatePart(Date.now() + 86400000)) setDateChoice('tomorrow');
+    else setDateChoice('custom');
     setPremiereEnabled(true);
     setPreviewMode('premiere');
   };
 
-  const handleSetDayPreset = (offsetDays: number) => {
-    const base = new Date(Date.now() + offsetDays * 86400000);
-    setPremiereDatePart(toDatePart(base.getTime()));
+  const handleSetDayPreset = (mode: DateChoiceMode) => {
+    setDateChoice(mode);
+    if (mode === 'today') {
+      setPremiereDatePart(toDatePart(Date.now()));
+    } else if (mode === 'tomorrow') {
+      setPremiereDatePart(toDatePart(Date.now() + 86400000));
+    }
   };
 
   const handleSelectPremiereMovie = (item: TvItem) => {
@@ -215,6 +252,9 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
     setPremiereEnabled(false);
     setPremiereTitle('');
     setPremiereItemId('');
+    setShowCustomTitle(false);
+    setDateChoice('today');
+    setPremiereDatePart(toDatePart(Date.now()));
     if (previewMode === 'premiere') setPreviewMode('live');
   };
 
@@ -581,15 +621,27 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
           />
         </div>
 
-        {/* Scheduled Premiere Section */}
-        <div className="space-y-3.5 rounded-xl border border-amber-400/25 bg-slate-950/60 p-4">
+        {/* Scheduled Premiere Section — Clean, Simple & Tactile */}
+        <div className="relative overflow-hidden space-y-4 rounded-2xl border border-amber-400/30 bg-gradient-to-b from-amber-500/[0.06] via-slate-950/90 to-slate-950 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.35)]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
+          />
+
+          {/* Header + Switch */}
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <span className="text-xs font-bold text-white">Premyera taymeri</span>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+                <CalendarClock className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-white leading-tight">Premyera</p>
+                <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                  {premiereEnabled ? 'Taymer faol' : 'O‘chirilgan'}
+                </p>
+              </div>
             </div>
 
-            {/* Clear accessible toggle switch */}
             <button
               type="button"
               role="switch"
@@ -620,22 +672,19 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
           </div>
 
           {!premiereEnabled && premiereItemId && isPremiereInFuture && (
-            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
-              Premyera o‘chirilgan. Tomoshabinlarga taymer ko‘rinishi uchun yuqoridagi kalitni yoqing.
+            <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 border border-amber-500/20">
+              Taymer ko‘rinishi uchun yuqoridagi kalitni yoqing.
             </p>
           )}
 
-          {/* Step 1: Visual Video Picker */}
+          {/* Video Picker */}
           <div className="space-y-1.5">
-            <span className="block text-[11px] font-semibold text-slate-300">
-              1. Premyera videosini tanlang
-            </span>
             {library.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-700 px-3 py-3 text-xs text-slate-500 text-center">
-                Hali video yuklanmagan. Avval Video yuklash bo‘limidan kino qo‘shing.
+              <p className="rounded-xl border border-dashed border-slate-700 px-3 py-3 text-xs text-slate-500 text-center">
+                Hali video yuklanmagan.
               </p>
             ) : (
-              <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-36 space-y-1.5 overflow-y-auto pr-0.5">
                 {library.map((it) => {
                   const selected = premiereItemId === it.id;
                   return (
@@ -643,20 +692,20 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
                       key={it.id}
                       type="button"
                       onClick={() => handleSelectPremiereMovie(it)}
-                      className={`flex w-full items-center gap-2.5 rounded-lg border p-2 text-left transition-all cursor-pointer ${
+                      className={`flex w-full items-center gap-3 rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer ${
                         selected
-                          ? 'border-amber-400/70 bg-amber-400/10'
-                          : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+                          ? 'border-amber-400/70 bg-amber-400/[0.1] shadow-[0_0_16px_rgba(251,191,36,0.08)]'
+                          : 'border-white/[0.07] bg-slate-900/60 hover:border-white/20'
                       }`}
                     >
                       {it.coverUrl ? (
                         <img
                           src={it.coverUrl}
                           alt=""
-                          className="h-9 w-14 shrink-0 rounded object-cover bg-black"
+                          className="h-9 w-14 shrink-0 rounded-lg object-cover bg-black"
                         />
                       ) : (
-                        <div className="flex h-9 w-14 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-400">
+                        <div className="flex h-9 w-14 shrink-0 items-center justify-center rounded-lg bg-slate-800/90 text-slate-400">
                           <Film className="h-4 w-4" />
                         </div>
                       )}
@@ -669,7 +718,7 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
                           {it.ageRating && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-semibold text-slate-300">{it.ageRating}</span>
+                              <span className="font-semibold text-slate-200">{it.ageRating}</span>
                             </>
                           )}
                         </div>
@@ -688,49 +737,182 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
                 })}
               </div>
             )}
-          </div>
 
-          {/* Step 2: Optional custom title */}
-          <div className="space-y-1">
-            <label htmlFor="premiere-title-input" className="block text-[11px] font-semibold text-slate-300">
-              Sarlavha (ixtiyoriy)
-            </label>
-            <input
-              id="premiere-title-input"
-              type="text"
-              maxLength={120}
-              value={premiereTitle}
-              onChange={(e) => setPremiereTitle(e.target.value)}
-              placeholder={selectedPremiereMovie?.title || 'Masalan: Katta premyera'}
-              className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-400/70 focus:outline-none"
-            />
-          </div>
-
-          {/* Step 3: Intuitive Date & Time Picker */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-300">
-                2. Boshlanish vaqtini belgilang
-              </span>
-              {(premiereEnabled || premiereItemId || premiereTitle) && (
+            {/* Collapsible Custom Title */}
+            {showCustomTitle ? (
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  id="premiere-title-input"
+                  type="text"
+                  maxLength={120}
+                  value={premiereTitle}
+                  onChange={(e) => setPremiereTitle(e.target.value)}
+                  placeholder={selectedPremiereMovie?.title || 'Boshqa sarlavha yozing...'}
+                  className="h-9 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-400/70 focus:outline-none"
+                />
                 <button
                   type="button"
-                  onClick={handleClearPremiere}
-                  className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-red-300 cursor-pointer"
+                  onClick={() => {
+                    setPremiereTitle(selectedPremiereMovie?.title || '');
+                    setShowCustomTitle(false);
+                  }}
+                  title="Yopish"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-400 hover:text-white cursor-pointer"
                 >
-                  <X className="h-3 w-3" />
-                  <span>Tozalash</span>
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowCustomTitle(true)}
+                className="inline-flex items-center gap-1 px-1 pt-0.5 text-[11px] font-medium text-slate-400 hover:text-amber-200 cursor-pointer"
+              >
+                <Pencil className="h-3 w-3" />
+                <span>Sarlavhani o‘zgartirish</span>
+              </button>
+            )}
+          </div>
+
+          {/* 3-Way Day Segmented Selector */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-900/90 p-1 border border-white/[0.06]">
+              {[
+                { key: 'today' as DateChoiceMode, label: 'Bugun' },
+                { key: 'tomorrow' as DateChoiceMode, label: 'Ertaga' },
+                { key: 'custom' as DateChoiceMode, label: 'Boshqa sana' },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => handleSetDayPreset(opt.key)}
+                  className={`h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    dateChoice === opt.key
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
-            {/* Quick Presets */}
-            <div className="flex flex-wrap gap-1.5">
+            {dateChoice === 'custom' && (
+              <input
+                type="date"
+                value={premiereDatePart}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPremiereDatePart(val);
+                  if (val === todayStr) setDateChoice('today');
+                  else if (val === tomorrowStr) setDateChoice('tomorrow');
+                }}
+                className="h-10 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm font-medium text-white focus:border-amber-400/70 focus:outline-none [color-scheme:dark]"
+              />
+            )}
+          </div>
+
+          {/* Clean Direct Digital Time Input (HH : MM) with − / + Steppers */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/[0.08] bg-slate-900/75 px-3 py-3">
+              {/* Hour stepper + direct input */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPremiereHourPart((h) => stepWrapped(h, -1, 23))}
+                  aria-label="Soatni kamaytirish"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={2}
+                  aria-label="Soat"
+                  value={premiereHourPart}
+                  onChange={(e) => {
+                    const next = clampTwoDigit(e.target.value, 23);
+                    setPremiereHourPart(next);
+                    if (next.length === 2) {
+                      minuteInputRef.current?.focus();
+                      minuteInputRef.current?.select();
+                    }
+                  }}
+                  onBlur={() =>
+                    setPremiereHourPart((h) => (h ? h.padStart(2, '0') : '00'))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setPremiereHourPart((h) => stepWrapped(h, 1, 23));
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setPremiereHourPart((h) => stepWrapped(h, -1, 23));
+                    }
+                  }}
+                  className="h-11 w-14 rounded-xl border border-white/10 bg-slate-950 text-center font-mono text-2xl font-bold text-white tabular-nums focus:border-amber-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPremiereHourPart((h) => stepWrapped(h, 1, 23))}
+                  aria-label="Soatni oshirish"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <span className="font-mono text-2xl font-bold text-amber-400/80 px-0.5">:</span>
+
+              {/* Minute stepper + direct input */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPremiereMinutePart((m) => stepWrapped(m, -1, 59))}
+                  aria-label="Daqiqani kamaytirish"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <input
+                  ref={minuteInputRef}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={2}
+                  aria-label="Daqiqa"
+                  value={premiereMinutePart}
+                  onChange={(e) => setPremiereMinutePart(clampTwoDigit(e.target.value, 59))}
+                  onBlur={() =>
+                    setPremiereMinutePart((m) => (m ? m.padStart(2, '0') : '00'))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setPremiereMinutePart((m) => stepWrapped(m, 1, 59));
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setPremiereMinutePart((m) => stepWrapped(m, -1, 59));
+                    }
+                  }}
+                  className="h-11 w-14 rounded-xl border border-white/10 bg-slate-950 text-center font-mono text-2xl font-bold text-white tabular-nums focus:border-amber-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPremiereMinutePart((m) => stepWrapped(m, 1, 59))}
+                  aria-label="Daqiqani oshirish"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Minimal 4 quick shortcuts */}
+            <div className="grid grid-cols-4 gap-1.5">
               {[
-                { label: '+5 daq', getTs: () => Date.now() + 5 * 60_000 },
                 { label: '+15 daq', getTs: () => Date.now() + 15 * 60_000 },
                 { label: '+30 daq', getTs: () => Date.now() + 30 * 60_000 },
-                { label: '+1 soat', getTs: () => Date.now() + 60 * 60_000 },
                 { label: '20:00', getTs: () => makeTodayTime(20, 0) },
                 { label: '21:00', getTs: () => makeTodayTime(21, 0) },
               ].map((preset) => (
@@ -738,108 +920,57 @@ export const LiveBroadcastTab: React.FC<LiveBroadcastTabProps> = ({
                   key={preset.label}
                   type="button"
                   onClick={() => applyTimestampPreset(preset.getTs())}
-                  className="h-7 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 transition-colors hover:border-amber-400/60 hover:text-amber-200 cursor-pointer"
+                  className="h-7 rounded-lg bg-slate-900/90 text-[11px] font-medium text-slate-300 border border-white/[0.06] transition-colors hover:border-amber-400/40 hover:text-amber-200 cursor-pointer"
                 >
                   {preset.label}
                 </button>
               ))}
             </div>
+          </div>
 
-            {/* Split Date / Hour / Minute */}
-            <div className="grid grid-cols-12 gap-2">
-              <div className="col-span-6 space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] text-slate-400">Sana</span>
-                  <div className="flex items-center gap-1.5 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => handleSetDayPreset(0)}
-                      className={`cursor-pointer ${
-                        premiereDatePart === todayStr
-                          ? 'font-bold text-amber-300'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Bugun
-                    </button>
-                    <span className="text-slate-600">/</span>
-                    <button
-                      type="button"
-                      onClick={() => handleSetDayPreset(1)}
-                      className={`cursor-pointer ${
-                        premiereDatePart === tomorrowStr
-                          ? 'font-bold text-amber-300'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Ertaga
-                    </button>
-                  </div>
-                </div>
-                <input
-                  type="date"
-                  value={premiereDatePart}
-                  onChange={(e) => setPremiereDatePart(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs text-white focus:border-amber-400/70 focus:outline-none [color-scheme:dark]"
-                />
-              </div>
-
-              <div className="col-span-3 space-y-1">
-                <label htmlFor="premiere-hour-select" className="block text-[10px] text-slate-400">
-                  Soat
-                </label>
-                <select
-                  id="premiere-hour-select"
-                  value={premiereHourPart}
-                  onChange={(e) => setPremiereHourPart(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 text-center font-mono text-xs font-semibold text-white focus:border-amber-400/70 focus:outline-none"
-                >
-                  {HOURS_LIST.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="col-span-3 space-y-1">
-                <label htmlFor="premiere-minute-select" className="block text-[10px] text-slate-400">
-                  Daqiqa
-                </label>
-                <select
-                  id="premiere-minute-select"
-                  value={premiereMinutePart}
-                  onChange={(e) => setPremiereMinutePart(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2 text-center font-mono text-xs font-semibold text-white focus:border-amber-400/70 focus:outline-none"
-                >
-                  {MINUTES_LIST.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {/* Live Summary Strip */}
+          {draftPremiereTs > 0 && (
+            <div
+              className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${
+                isPremiereInFuture
+                  ? 'bg-emerald-500/[0.08] text-emerald-300'
+                  : 'bg-red-500/[0.1] text-red-300'
+              }`}
+            >
+              <span className="font-semibold tabular-nums">
+                {formatPremiereDateLabel(draftPremiereTs, nowRefMs)}
+              </span>
+              <span className="text-[11px] opacity-90">
+                {isPremiereInFuture
+                  ? formatRelativeCountdown(draftPremiereTs - nowRefMs)
+                  : 'O‘tgan vaqt'}
+              </span>
             </div>
+          )}
 
-            {/* Live Uzbek summary */}
-            {draftPremiereTs > 0 && (
-              <div
-                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
-                  isPremiereInFuture
-                    ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
-                    : 'bg-red-500/10 text-red-300 border border-red-500/25'
-                }`}
+          {/* Direct Action Footer inside Premiere Card */}
+          <div className="flex items-center gap-2 pt-0.5">
+            {(premiereEnabled || premiereItemId || premiereTitle) && (
+              <button
+                type="button"
+                onClick={handleClearPremiere}
+                className="inline-flex h-9 items-center justify-center rounded-xl border border-white/10 bg-slate-900 px-3 text-xs font-medium text-slate-300 hover:border-red-800 hover:text-red-300 cursor-pointer"
               >
-                <span className="font-semibold tabular-nums">
-                  {formatPremiereDateLabel(draftPremiereTs, nowRefMs)}
-                </span>
-                <span>
-                  {isPremiereInFuture
-                    ? formatRelativeCountdown(draftPremiereTs - nowRefMs)
-                    : 'O‘tgan vaqt tanlangan'}
-                </span>
-              </div>
+                Tozalash
+              </button>
             )}
+            <button
+              type="submit"
+              disabled={saving}
+              className={`flex-1 inline-flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all disabled:opacity-60 cursor-pointer ${
+                premiereEnabled
+                  ? 'bg-amber-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.28)] hover:bg-amber-300'
+                  : 'bg-white text-slate-950 hover:bg-slate-200'
+              }`}
+            >
+              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>{saving ? 'Saqlanmoqda...' : 'Saqlash'}</span>
+            </button>
           </div>
         </div>
 

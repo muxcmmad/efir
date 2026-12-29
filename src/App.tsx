@@ -9,17 +9,22 @@ import {
   Settings2,
   Share2,
   Tv,
+  X,
 } from 'lucide-react';
 import { ManagementStudio } from './components/ManagementStudio';
 import { InviteApprovalView } from './components/InviteApprovalView';
 import { TvPlayer } from './components/TvPlayer';
 import { formatTvTitle, TvStatePayload } from './types';
 import {
+  BrowserNotificationState,
   formatCountdownHMS,
   formatDurationShort,
   formatPremiereDateLabel,
+  playPremiereChime,
   readReminderActive,
+  sendBrowserNotification,
   shareBroadcastLink,
+  subscribeNotificationStatus,
   subscribeReminderChanges,
   toggleReminderState,
 } from './lib/premiere';
@@ -67,6 +72,11 @@ export default function App() {
   const [dayOffset, setDayOffset] = useState<number>(0);
   const [premiereReminderOn, setPremiereReminderOn] = useState(false);
   const [premiereShared, setPremiereShared] = useState(false);
+  const [notifyToast, setNotifyToast] = useState<{
+    message: string;
+    tone: 'ok' | 'warn';
+  } | null>(null);
+  const notifiedPremiereRef = useRef<number>(0);
 
   // Owner panel state (Bearer token strictly in React memory)
   const [adminOpen, setAdminOpen] = useState<boolean>(() =>
@@ -194,6 +204,76 @@ export default function App() {
     return subscribeReminderChanges(premiereStartsAt, setPremiereReminderOn);
   }, [premiereStartsAt]);
 
+  // Show inline feedback whenever browser notification permission / reminder changes
+  useEffect(() => {
+    let hideTimer: number | null = null;
+    const unsub = subscribeNotificationStatus(({ message, permission }) => {
+      const tone: 'ok' | 'warn' =
+        permission === 'denied' || permission === 'unsupported' ? 'warn' : 'ok';
+      setNotifyToast({ message, tone });
+      if (hideTimer) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => setNotifyToast(null), 5500);
+    });
+    return () => {
+      unsub();
+      if (hideTimer) window.clearTimeout(hideTimer);
+    };
+  }, []);
+
+  // Authoritative real-time premiere notification + chime + live sync when countdown reaches 0
+  useEffect(() => {
+    const enabled = Boolean(tvState?.settings?.premiereEnabled);
+    if (!enabled || !premiereStartsAt) return;
+    if (notifiedPremiereRef.current === premiereStartsAt) return;
+
+    const remainingMs = premiereStartsAt - (Date.now() + serverOffsetRef.current);
+    const fire = () => {
+      if (notifiedPremiereRef.current === premiereStartsAt) return;
+      notifiedPremiereRef.current = premiereStartsAt;
+      const ch = tvState?.settings?.channelName || 'Efir TV';
+      const title =
+        tvState?.settings?.premiereTitle?.trim() ||
+        tvState?.premiereItem?.title ||
+        'Premyera';
+
+      if (readReminderActive(premiereStartsAt)) {
+        const sent = sendBrowserNotification(
+          `${ch} — Premyera boshlandi!`,
+          `“${title}” hozir jonli efirda!`,
+          { tag: `efir-live-${premiereStartsAt}`, requireInteraction: true }
+        );
+        playPremiereChime();
+        setNotifyToast({
+          message: sent
+            ? `“${title}” premyerasi boshlandi! Bildirishnoma yuborildi.`
+            : `“${title}” premyerasi hozir jonli efirda boshlandi!`,
+          tone: 'ok',
+        });
+      }
+      requestSync();
+    };
+
+    if (remainingMs <= 0) {
+      fire();
+      return;
+    }
+
+    const safeDelay = Math.min(remainingMs, 2_000_000_000);
+    const timer = window.setTimeout(() => {
+      if (Date.now() + serverOffsetRef.current >= premiereStartsAt) {
+        fire();
+      }
+    }, safeDelay);
+    return () => window.clearTimeout(timer);
+  }, [
+    tvState?.settings?.premiereEnabled,
+    tvState?.settings?.premiereTitle,
+    tvState?.settings?.channelName,
+    tvState?.premiereItem?.title,
+    premiereStartsAt,
+    requestSync,
+  ]);
+
   if (inviteToken) {
     return (
       <InviteApprovalView
@@ -273,8 +353,14 @@ export default function App() {
         uniqueScheduledIds.has(broadcastSettings.premiereItemId)));
 
   const handleSidebarReminderToggle = async () => {
-    const next = await toggleReminderState(premiereStartsAt, premiereReminderOn);
-    setPremiereReminderOn(next);
+    const label = formatPremiereDateLabel(premiereStartsAt, nowMs);
+    const result = await toggleReminderState(premiereStartsAt, premiereReminderOn, {
+      title: premiereDisplayTitle,
+      dateLabel: label,
+      channelName: broadcastSettings.channelName || 'Efir TV',
+    });
+    setPremiereReminderOn(result.active);
+    void (result.permission as BrowserNotificationState);
   };
 
   const handleSidebarShare = async () => {
@@ -315,6 +401,29 @@ export default function App() {
 
       {/* Main Television Screen + Teleprogramma */}
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
+        {notifyToast && (
+          <div
+            role="status"
+            className={`mb-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-lg ${
+              notifyToast.tone === 'warn'
+                ? 'border-amber-500/40 bg-amber-950/70 text-amber-100'
+                : 'border-emerald-500/40 bg-emerald-950/70 text-emerald-100'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="leading-snug">{notifyToast.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotifyToast(null)}
+              aria-label="Yopish"
+              className="shrink-0 rounded p-1 hover:bg-white/10 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-8 space-y-4">
